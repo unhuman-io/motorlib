@@ -15,13 +15,17 @@ class LongRequest {
     // packet, and an empty string before that. send(data, length) sends an answer.
     template <class Send>
     char* receive(char* packet, int length, Send send) {
-        APIControlPacket header;
+        APIControlPacket header = {};
         const int header_size = sizeof(header);
-        if (length < header_size || packet[0] != 0) {
-            return packet;
+        if (length >= header_size && packet[0] == 0) {
+            std::memcpy(&header, packet, header_size);
         }
-        std::memcpy(&header, packet, header_size);
-        if (header.type != LONG_PACKET) {
+        if (length < header_size || packet[0] != 0 || header.type != LONG_PACKET) {
+            if (length > 0) {
+                // another request: a long one that was not finished is given up
+                total_ = 0;
+                number_ = 0;
+            }
             return packet;
         }
         const uint16_t total = header.long_packet.total_length;
@@ -31,9 +35,10 @@ class LongRequest {
             received_ = 0;
             number_ = 0;
         }
-        const uint16_t count = std::min<int>(length - header_size, total_ - received_);
-        if (total > MAX_API_DATA_SIZE || total != total_ || number != number_ + 1 || count == 0) {
+        const int count = std::min<int>(length - header_size, total_ - received_);
+        if (total > MAX_API_DATA_SIZE || total != total_ || number != number_ + 1 || count <= 0) {
             total_ = 0;
+            received_ = 0;
             number_ = 0;
             static const char error[] = "long request error";
             send(error, sizeof(error) - 1);
@@ -48,6 +53,7 @@ class LongRequest {
         }
         request_[total_] = 0;
         total_ = 0;
+        received_ = 0;
         number_ = 0;
         return request_;
     }

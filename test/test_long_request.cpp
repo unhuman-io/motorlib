@@ -34,6 +34,12 @@ int main() {
     assert(receive(packet(123, 3, text.substr(112))) == "" && sent.back() == "long request error");
     assert(receive(packet(MAX_API_DATA_SIZE + 1, 1, text.substr(0, 56))) == "" && sent.size() == 5 && sent.back() == "long request error");
 
+    // a short request in between: the long one is given up, and its next packet is not taken
+    sent.clear();
+    assert(receive(packet(123, 1, text.substr(0, 56))) == "" && sent.size() == 1);
+    assert(receive("kp") == "kp" && receive("") == "");
+    assert(receive(packet(123, 2, text.substr(56, 56))) == "" && sent.back() == "long request error");
+
     // the longest
     const std::string longest(MAX_API_DATA_SIZE, 'x');
     std::string result;
