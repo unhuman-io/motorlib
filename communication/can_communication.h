@@ -90,9 +90,8 @@ class CANCommunication : public CommunicationBase {
     int receive_string(char* const string) {
         CANID can_id = {.address = address_, .message_id = OBOT_ASCII};
         int recv_len = can_.read(1, can_id.word, (uint8_t*)string);
-        if (recv_len < 0) {
-            string[0] = 0;
-        }
+        // a frame of less than 64 bytes from a sender that puts no 0 after its text
+        string[std::max(recv_len, 0)] = 0;
         return recv_len;
     }
 

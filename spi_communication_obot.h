@@ -99,7 +99,7 @@ class SPICommunication : public CommunicationBase {
             do {
                 uint16_t transfer_size = std::min((uint16_t)(OBOT_ASCII_MAX_SEND_LENGTH - sizeof(APIControlPacket)), (uint16_t)length_remaining);
                 std::memcpy(long_packet.data, str, transfer_size);
-                _send_string((const char*)&long_packet, transfer_size);
+                _send_string((const char*)&long_packet, transfer_size + sizeof(APIControlPacket));
                 str += transfer_size;
                 long_packet.control_packet.long_packet.packet_number++;
                 length_remaining -= transfer_size;
