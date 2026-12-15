@@ -10,6 +10,7 @@
 #include <cinttypes>
 #include "interrupt_profiler.h"
 #include "task.h"
+#include "long_request.h"
 
 void system_maintenance();
 Task<void> main_maintenance_async(CycleScheduler& sched);
@@ -387,10 +388,15 @@ class SystemBase {
         return logger.get_log();
     }
 
+    // A request of the text api. One that is longer than a packet comes in several:
+    // empty until the last of them.
     static char* get_string() {
         static char buf[65];
-        communication_.receive_string(buf);
-        return buf;
+        static LongRequest long_request;
+        int length = communication_.receive_string(buf);
+        return long_request.receive(buf, length, [](const char* data, uint16_t data_length) {
+            communication_.send_string(data, data_length);
+        });
     }
 
     static Communication communication_;

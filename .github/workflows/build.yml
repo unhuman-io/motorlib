@@ -29,6 +29,8 @@ jobs:
         ./test_logger
         make test_crc5
         ./test_crc5
+        make test_long_request
+        ./test_long_request
 
   format:
     runs-on: ubuntu-latest

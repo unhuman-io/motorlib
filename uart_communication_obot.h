@@ -64,9 +64,13 @@ class UARTCommunication : public CommunicationBase {
 
     int receive_string(char* const string) {
         if (new_ascii_str_) {
-            std::memcpy(string, ascii_str_in_, std::min(std::strlen(ascii_str_in_) + 1, (size_t)OBOT_ASCII_MAX_RECEIVE_LENGTH));
+            // a control packet starts with 0, so it has the length of the packet and not of a string
+            size_t length = ascii_str_in_[0] == 0 ? ascii_length_ : std::strlen(ascii_str_in_);
+            length = std::min(length, (size_t)OBOT_ASCII_MAX_RECEIVE_LENGTH);
+            std::memcpy(string, ascii_str_in_, length);
+            string[length] = 0;
             new_ascii_str_ = false;
-            return std::strlen(ascii_str_in_);
+            return length;
         }
         *string = 0;
         return 0;
@@ -103,7 +107,7 @@ class UARTCommunication : public CommunicationBase {
             do {
                 uint16_t transfer_size = std::min((uint16_t)(OBOT_ASCII_MAX_SEND_LENGTH - sizeof(APIControlPacket)), (uint16_t)length_remaining);
                 std::memcpy(long_packet.data, str, transfer_size);
-                _send_string((const char*)&long_packet, transfer_size);
+                _send_string((const char*)&long_packet, transfer_size + sizeof(APIControlPacket));
                 str += transfer_size;
                 long_packet.control_packet.long_packet.packet_number++;
                 length_remaining -= transfer_size;
@@ -171,6 +175,7 @@ class UARTCommunication : public CommunicationBase {
         length = std::min(length, (uint16_t)MAX_API_DATA_SIZE);
         std::memcpy((uint8_t*)ascii_str_in_, buf, length);
         ascii_str_in_[length] = 0;
+        ascii_length_ = length;
         if (length) {
             new_ascii_str_ = true;
         }
@@ -188,6 +193,7 @@ class UARTCommunication : public CommunicationBase {
     std::atomic_bool new_ascii_str_;
     uint16_t last_rx_index_ = 0;
     char ascii_str_in_[MAX_API_DATA_SIZE + 1];
+    uint16_t ascii_length_ = 0;
 };
 
 #endif  // UNHUMAN_MOTORLIB_UART_COMMUNICATION_H_

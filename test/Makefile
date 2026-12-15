@@ -10,3 +10,6 @@ test_error_mask: test_error_mask.cpp ../motor_messages/motor_messages.h
 
 test_crc5: test_crc5.cpp ../crc5.cpp ../crc5.h
 	g++ -std=c++20 test_crc5.cpp ../crc5.cpp -o test_crc5
+
+test_long_request: test_long_request.cpp ../long_request.h
+	g++ -std=c++20 test_long_request.cpp -o test_long_request
