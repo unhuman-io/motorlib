@@ -49,6 +49,36 @@ inline uint32_t bootloader_flag_value() { return reinterpret_cast<uint32_t>(_boo
     system_reset();
 }
 
+// The same request in an application that is at the start of the flash, without
+// that bootloader in front of it, goes to the processor's own, which loads
+// flash over USB (dfu-util) among others. system_start() is the first thing of
+// such an application out of reset, before its variables are set up. It goes there
+//   - after system_reset_to_bootloader()
+//   - after a reset by the watchdog: an application that stops ends up there
+// A start that is not a reset is that bootloader's, which leaves its clocks and
+// peripherals as they are: it is made one.
+inline void system_start() {
+    constexpr uint32_t rom = 0x1FFF0000;
+    const uint32_t reset_flags = RCC->CSR;
+    constexpr uint32_t any_reset = RCC_CSR_LPWRRSTF | RCC_CSR_WWDGRSTF | RCC_CSR_IWDGRSTF | RCC_CSR_SFTRSTF |
+                                   RCC_CSR_BORRSTF | RCC_CSR_PINRSTF | RCC_CSR_OBLRSTF;
+    RCC->CSR = reset_flags | RCC_CSR_RMVF;
+    volatile uint32_t& flag = bootloader_flag();
+    const bool requested = (reset_flags & RCC_CSR_SFTRSTF) && flag == bootloader_flag_value();
+    flag = 0;
+    if ((reset_flags & any_reset) == 0) system_reset();
+    if (!requested && !(reset_flags & (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF))) return;
+
+    RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
+    (void)RCC->APB2ENR;                             // until the clock is on
+    SYSCFG->MEMRMP = 1;                             // the system memory at address 0, where its vectors are looked for
+    __asm__ volatile("dsb\nisb");
+    const uint32_t* vectors = reinterpret_cast<const uint32_t*>(rom);
+    const uint32_t stack = vectors[0], entry = vectors[1];
+    __asm__ volatile("msr msp, %0\n bx %1" : : "r"(stack), "r"(entry));
+    __builtin_unreachable();
+}
+
 // A load or store at an address that may have nothing behind it, for a
 // debugger's memory access. Bus faults of data accesses are ignored for its
 // duration, which needs the faults and with them every interrupt masked: about

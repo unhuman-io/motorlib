@@ -73,6 +73,17 @@ inline uint32_t flash_erase_page(uint32_t address) {
     return result;
 }
 
+// For the NMI. A double word that was being programmed when the power failed
+// can have an error that the flash's check finds and cannot correct. A read of
+// it gives some value and raises the NMI until the flag is cleared. What is in
+// the flash has its own checksum where that can happen. Any other NMI stops here.
+inline void flash_ecc_interrupt() {
+    if (!(FLASH->ECCR & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCD2))) {
+        while (true) __asm__ volatile("");
+    }
+    FLASH->ECCR = FLASH->ECCR | FLASH_ECCR_ECCD | FLASH_ECCR_ECCD2;
+}
+
 // 8 bytes at an address that is a multiple of 8, in an erased page
 inline uint32_t flash_program(uint32_t address, uint32_t low, uint32_t high) {
     FLASH->SR = flash_error_mask | FLASH_SR_EOP;

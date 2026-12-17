@@ -4,9 +4,11 @@ MEMORY
 {
     /* -Wl,--defsym=CUSTOM_BOOTLOADER=1 links the application behind the 8K
        can bootloader, which jumps to 0x08002000. -Wl,--defsym=BOOTLOADER=1
-       links that bootloader: the link fails if it outgrows its 8K. */
+       links that bootloader: the link fails if it outgrows its 8K.
+       The last 128K are not the application's: the parameters from 0x08060000
+       and a board's calibration, which a load of firmware must not touch. */
     FLASH (rx) : ORIGIN = DEFINED(CUSTOM_BOOTLOADER) ? 0x08002000 : 0x08000000,
-                 LENGTH = DEFINED(BOOTLOADER) ? 8K : DEFINED(CUSTOM_BOOTLOADER) ? 504K : 512K
+                 LENGTH = DEFINED(BOOTLOADER) ? 8K : DEFINED(CUSTOM_BOOTLOADER) ? 376K : 384K
     RAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 96K
 }
 
