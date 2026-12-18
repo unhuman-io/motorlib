@@ -45,7 +45,16 @@ inline volatile uint16_t& usb_endpoint_register(int endpoint) {
     return *reinterpret_cast<volatile uint16_t*>(USB_BASE + 4 * endpoint);
 }
 
-struct USBPort {
+// What a project can choose about its port
+struct USBPortConfig {
+    // tx_newest looks at the time, and leaves the waiting packet as it is within
+    // packet_time_us of the last change. Without this a caller that comes closer than
+    // that can send a packet that is half the next one; one that never does saves a few cycles.
+    bool check_newest_time = true;
+};
+
+template <USBPortConfig config = USBPortConfig{}>
+struct BasicUSBPort {
     static constexpr uint32_t packet_size = usb_packet_size;
     static constexpr USBEndpointType bulk = USBEndpointType::BULK, control = USBEndpointType::CONTROL;
     static constexpr uint32_t rx_blocks = USB_COUNT0_RX_BLSIZE | 2 << USB_COUNT0_RX_NUM_BLOCK_Pos;     // 96 bytes
@@ -125,20 +134,22 @@ struct USBPort {
     // nothing is waited for. For packets that all have the same length. Within
     // packet_time_us of the last change the one before that can still be on the
     // bus, from the buffer that would be written now: the packet that waits
-    // stays then. False if the endpoint is not open.
+    // stays then, or with check_newest_time off the caller sees to that. False
+    // if the endpoint is not open.
     static bool tx_newest(int endpoint, const uint8_t* data, uint32_t length) {
         if (!tx_busy(endpoint)) {
             if (!tx_open(endpoint)) return false;
             tx_start(endpoint, data, length);
             return true;
         }
-        static uint32_t last_change[usb_endpoints];
-        if (DWT->CYCCNT - last_change[endpoint] < packet_time_us * 170) return true;
+        if constexpr (config.check_newest_time) {
+            if (DWT->CYCCNT - last_change[endpoint] < packet_time_us * 170) return true;
+            last_change[endpoint] = DWT->CYCCNT;
+        }
         const int n = next_buffer[endpoint];
         write(usb_memory().endpoint[endpoint].tx[n], data, length);
         usb_memory().table[endpoint].address_tx = memory_address(usb_memory().endpoint[endpoint].tx[n]);
         next_buffer[endpoint] = n ^ 1;
-        last_change[endpoint] = DWT->CYCCNT;
         // the host has taken the other one in between: this one has to be offered
         if (tx_open(endpoint)) toggle(endpoint, USB_EPTX_STAT, USB_EP_TX_VALID);
         return true;
@@ -208,6 +219,8 @@ struct USBPort {
     }
 
  private:
+    static inline uint32_t last_change[usb_endpoints];      // for check_newest_time, cpu cycles
+
     static uint16_t memory_address(const volatile uint16_t* p) {
         return reinterpret_cast<uint32_t>(p) - USB_PMAADDR;
     }
@@ -217,4 +230,5 @@ struct USBPort {
         }
     }
 };
+using USBPort = BasicUSBPort<>;
 }
