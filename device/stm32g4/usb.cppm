@@ -1,6 +1,7 @@
 module;
 #include <cstddef>
 #include <cstdint>
+#include "chrono_types.h"
 #include "stm32g474xx.h"
 
 export module device.usb;
@@ -48,18 +49,33 @@ inline volatile uint16_t& usb_endpoint_register(int endpoint) {
 // What a project can choose about its port
 struct USBPortConfig {
     // tx_newest looks at the time, and leaves the waiting packet as it is within
-    // packet_time_us of the last change. Without this a caller that comes closer than
+    // packet_time of the last change. Without this a caller that comes closer than
     // that can send a packet that is half the next one; one that never does saves a few cycles.
     bool check_newest_time = true;
 };
 
-template <USBPortConfig config = USBPortConfig{}>
+// The cycle counter as a std::chrono clock, for times below 25 s: its
+// differences are right across the counter's end
+struct USBCycleClock {
+    using rep = uint32_t;
+    using period = std::ratio<1, 170'000'000>;
+    using duration = std::chrono::duration<rep, period>;
+    using time_point = std::chrono::time_point<USBCycleClock>;
+    static constexpr bool is_steady = true;
+    static time_point now() noexcept { return time_point(duration(DWT->CYCCNT)); }
+};
+
+// Clock: a steady std::chrono clock for check_newest_time. With gcc a file that uses the port has
+// to include chrono_types.h itself: chrono's operators do not come with the import
+template <USBPortConfig config = USBPortConfig{}, typename Clock = USBCycleClock>
 struct BasicUSBPort {
+    static_assert(Clock::is_steady);
     static constexpr uint32_t packet_size = usb_packet_size;
     static constexpr USBEndpointType bulk = USBEndpointType::BULK, control = USBEndpointType::CONTROL;
     static constexpr uint32_t rx_blocks = USB_COUNT0_RX_BLSIZE | 2 << USB_COUNT0_RX_NUM_BLOCK_Pos;     // 96 bytes
     // A packet of 64 bytes is 45 us on the bus, with its token and handshake under 50
-    static constexpr uint32_t packet_time_us = 60;
+    static constexpr std::chrono::microseconds packet_time{60};
+    static constexpr uint32_t packet_time_us = packet_time.count();
 
     static inline uint8_t next_buffer[usb_endpoints];       // of tx, the one that is not in use
     static inline volatile uint32_t errors, resets;
@@ -132,7 +148,7 @@ struct BasicUSBPort {
     // comes in, so a packet that is on the bus is finished from its own
     // buffer, and the change is a single store. Nothing is cancelled and
     // nothing is waited for. For packets that all have the same length. Within
-    // packet_time_us of the last change the one before that can still be on the
+    // packet_time of the last change the one before that can still be on the
     // bus, from the buffer that would be written now: the packet that waits
     // stays then, or with check_newest_time off the caller sees to that. False
     // if the endpoint is not open.
@@ -143,8 +159,10 @@ struct BasicUSBPort {
             return true;
         }
         if constexpr (config.check_newest_time) {
-            if (DWT->CYCCNT - last_change[endpoint] < packet_time_us * 170) return true;
-            last_change[endpoint] = DWT->CYCCNT;
+            constexpr typename Clock::duration gap = packet_time;
+            const auto now = Clock::now();
+            if (now - last_change[endpoint] < gap) return true;
+            last_change[endpoint] = now;
         }
         const int n = next_buffer[endpoint];
         write(usb_memory().endpoint[endpoint].tx[n], data, length);
@@ -219,7 +237,7 @@ struct BasicUSBPort {
     }
 
  private:
-    static inline uint32_t last_change[usb_endpoints];      // for check_newest_time, cpu cycles
+    static inline typename Clock::time_point last_change[usb_endpoints];        // for check_newest_time
 
     static uint16_t memory_address(const volatile uint16_t* p) {
         return reinterpret_cast<uint32_t>(p) - USB_PMAADDR;
