@@ -85,7 +85,7 @@ inline void flash_ecc_interrupt() {
     // The flag is gone before the return: with the write still on its way the NMI
     // would come again, find no flag and stop above
     (void)FLASH->ECCR;
-    __DSB();
+    __asm__ volatile("dsb");
 }
 
 // 8 bytes at an address that is a multiple of 8, in an erased page
