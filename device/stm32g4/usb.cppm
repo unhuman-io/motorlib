@@ -122,18 +122,25 @@ struct USBPort {
     // for. The peripheral reads the buffer's address when the host's request
     // comes in, so a packet that is on the bus is finished from its own
     // buffer, and the change is a single store. Nothing is cancelled and
-    // nothing is waited for. For packets that all have the same length, and
-    // not more often than every packet_time_us. False if the endpoint is not open.
+    // nothing is waited for. For packets that all have the same length. Within
+    // packet_time_us of the last change the one before that can still be on the
+    // bus, from the buffer that would be written now: the packet that waits
+    // stays then. False if the endpoint is not open.
     static bool tx_newest(int endpoint, const uint8_t* data, uint32_t length) {
         if (!tx_busy(endpoint)) {
             if (!tx_open(endpoint)) return false;
             tx_start(endpoint, data, length);
             return true;
         }
+        static uint32_t last_change[usb_endpoints];
+        if (DWT->CYCCNT - last_change[endpoint] < packet_time_us * 170) return true;
         const int n = next_buffer[endpoint];
         write(usb_memory().endpoint[endpoint].tx[n], data, length);
         usb_memory().table[endpoint].address_tx = memory_address(usb_memory().endpoint[endpoint].tx[n]);
         next_buffer[endpoint] = n ^ 1;
+        last_change[endpoint] = DWT->CYCCNT;
+        // the host has taken the other one in between: this one has to be offered
+        if (tx_open(endpoint)) toggle(endpoint, USB_EPTX_STAT, USB_EP_TX_VALID);
         return true;
     }
 
